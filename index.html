@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Agartha Quest</title>
+  <style>
+    body { margin:0; background:black; overflow:hidden; }
+    canvas {
+      display:block;
+      margin:auto;
+      image-rendering:pixelated;
+      border:3px solid white;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="gameCanvas" width="640" height="480"></canvas>
+
+<script>
+const canvas=document.getElementById("gameCanvas");
+const ctx=canvas.getContext("2d");
+ctx.imageSmoothingEnabled=false;
+
+// BACKGROUND
+let particles=[];
+for(let i=0;i<80;i++){
+  particles.push({x:Math.random()*640,y:Math.random()*480,s:Math.random()*2});
+}
+
+function bg(){
+  ctx.fillStyle="#050510";
+  ctx.fillRect(0,0,640,480);
+
+  for(let x=0;x<640;x+=40){
+    for(let y=0;y<480;y+=40){
+      let g=Math.sin((x+y+Date.now()*0.002))*20;
+      ctx.fillStyle=`rgb(${20+g},0,${40+g})`;
+      ctx.fillRect(x,y,40,40);
+    }
+  }
+
+  particles.forEach(p=>{
+    p.y-=0.3;
+    if(p.y<0)p.y=480;
+    ctx.fillStyle="white";
+    ctx.fillRect(p.x,p.y,p.s,p.s);
+  });
+}
+
+// AUDIO
+let audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+function beep(f){
+  let o=audioCtx.createOscillator();
+  let g=audioCtx.createGain();
+  o.frequency.value=f;
+  g.gain.value=0.03;
+  o.connect(g);
+  g.connect(audioCtx.destination);
+  o.start();
+  o.stop(audioCtx.currentTime+0.1);
+}
+
+// SPRITES
+function playerSprite(){
+  let c=document.createElement("canvas");
+  c.width=16;c.height=16;
+  let g=c.getContext("2d");
+
+  g.fillStyle="#FFD700";
+  g.fillRect(4,1,8,4);
+
+  g.fillStyle="#f2c6a0";
+  g.fillRect(5,5,6,4);
+
+  g.fillStyle="#3399ff";
+  g.fillRect(6,6,1,1);
+  g.fillRect(9,6,1,1);
+
+  g.fillStyle="#ffffff";
+  g.fillRect(4,9,8,5);
+
+  return c;
+}
+const PLAYER=playerSprite();
+
+function monsterSprite(type){
+  let c=document.createElement("canvas");
+  c.width=16;c.height=16;
+  let g=c.getContext("2d");
+
+  if(type===0){
+    g.fillStyle="#6a0dad";
+    g.fillRect(3,4,10,8);
+    g.fillStyle="red";
+    g.fillRect(5,7,2,2);
+    g.fillRect(9,7,2,2);
+  }
+  if(type===1){
+    g.fillStyle="#00aa55";
+    g.fillRect(3,5,10,7);
+    g.fillStyle="#003322";
+    g.fillRect(6,8,4,3);
+  }
+  if(type===2){
+    g.fillStyle="#aa0000";
+    g.fillRect(3,3,10,10);
+    g.fillStyle="black";
+    g.fillRect(5,6,2,2);
+    g.fillRect(9,6,2,2);
+  }
+
+  return c;
+}
+
+function healerSprite(){
+  let c=document.createElement("canvas");
+  c.width=16;c.height=16;
+  let g=c.getContext("2d");
+
+  g.fillStyle="white";
+  g.beginPath();
+  g.arc(8,8,6,0,Math.PI*2);
+  g.fill();
+
+  return c;
+}
+const HEAL=healerSprite();
+
+function bossSprite(){
+  let c=document.createElement("canvas");
+  c.width=64;c.height=64;
+  let g=c.getContext("2d");
+
+  g.fillStyle="#220033";
+  g.fillRect(16,16,32,40);
+
+  g.fillStyle="#aa00ff";
+  g.fillRect(26,28,12,12);
+
+  g.fillStyle="red";
+  g.fillRect(22,22,6,6);
+  g.fillRect(36,22,6,6);
+
+  g.fillStyle="#6600aa";
+  g.fillRect(14,10,6,10);
+  g.fillRect(44,10,6,10);
+
+  return c;
+}
+const BOSS=bossSprite();
+
+// GAME STATE
+let state="title";
+
+// PLAYER
+let player={x:300,y:240,hit:12,speed:3,hp:5,inv:0};
+
+// LEVEL SYSTEM
+let level=1;
+let enemies=[];
+let healers=[];
+let boss=null;
+
+// INPUT
+let keys={};
+document.addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true);
+document.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+// STORY
+let story=[
+"You were not meant to find Agartha...",
+"A hidden world beneath reality...",
+"The path is broken...",
+"Monsters guard your return...",
+"Destroy them...",
+"White spirits heal you...",
+"Return to Agartha..."
+];
+let si=0,st=0;
+
+// SPAWN
+function spawnLevel(l){
+  enemies=[];
+  healers=[];
+  boss=null;
+
+  for(let i=0;i<3+l*2;i++){
+    enemies.push({
+      x:Math.random()*600,
+      y:Math.random()*440,
+      speed:0.4+Math.random()*0.5,
+      alive:true,
+      type:Math.floor(Math.random()*3)
+    });
+  }
+
+  for(let i=0;i<2;i++){
+    healers.push({
+      x:Math.random()*600,
+      y:Math.random()*440,
+      used:false
+    });
+  }
+}
+
+// START GAME
+function startGame(){
+  state="story";
+  spawnLevel(level);
+}
+
+spawnLevel(level);
+
+// UPDATE
+function update(){
+
+  // TITLE
+  if(state==="title"){
+    if(keys[" "]){
+      state="story";
+    }
+    return;
+  }
+
+  // STORY
+  if(state==="story"){
+    st++;
+    if(st>120){
+      st=0;
+      si++;
+      if(si>=story.length){
+        state="game";
+      }
+    }
+    if(keys[" "]){
+      state="game";
+    }
+    return;
+  }
+
+  if(state!=="game") return;
+
+  // MOVEMENT
+  if(keys["w"])player.y-=player.speed;
+  if(keys["s"])player.y+=player.speed;
+  if(keys["a"])player.x-=player.speed;
+  if(keys["d"])player.x+=player.speed;
+
+  let attack=keys[" "];
+
+  // ENEMIES
+  enemies.forEach(e=>{
+    if(!e.alive) return;
+
+    let dx=player.x-e.x;
+    let dy=player.y-e.y;
+    let d=Math.hypot(dx,dy);
+
+    e.x+=(dx/d)*e.speed;
+    e.y+=(dy/d)*e.speed;
+
+    if(attack && d<35){
+      e.alive=false;
+      beep(800);
+    }
+
+    if(d<player.hit && player.inv<=0){
+      player.hp--;
+      player.inv=50;
+    }
+  });
+
+  // HEALERS
+  healers.forEach(h=>{
+    if(h.used) return;
+    if(Math.hypot(player.x-h.x,player.y-h.y)<18){
+      player.hp++;
+      h.used=true;
+      beep(1000);
+    }
+  });
+
+  // BOSS SPAWN
+  if(enemies.every(e=>!e.alive) && !boss){
+    boss={
+      x:320,y:120,
+      hp:25+level*10,
+      speed:0.5
+    };
+  }
+
+  // BOSS
+  if(boss){
+    let dx=player.x-boss.x;
+    let dy=player.y-boss.y;
+    let d=Math.hypot(dx,dy);
+
+    boss.x+=(dx/d)*boss.speed;
+    boss.y+=(dy/d)*boss.speed;
+
+    if(attack && d<80){
+      boss.hp--;
+      beep(900);
+    }
+
+    if(d<60 && player.inv<=0){
+      player.hp--;
+      player.inv=50;
+    }
+
+    if(boss.hp<=0){
+      level++;
+      if(level>5){
+        state="win";
+      }else{
+        spawnLevel(level);
+      }
+    }
+  }
+
+  if(player.inv>0)player.inv--;
+  if(player.hp<=0)state="dead";
+}
+
+// DRAW
+function draw(){
+  bg();
+
+  // TITLE SCREEN
+  if(state==="title"){
+    ctx.fillStyle="white";
+    ctx.font="30px monospace";
+    ctx.fillText("AGARTHA QUEST",170,200);
+    ctx.font="16px monospace";
+    ctx.fillText("Press SPACE to start",210,260);
+    return;
+  }
+
+  // STORY SCREEN
+  if(state==="story"){
+    ctx.fillStyle="white";
+    ctx.font="18px monospace";
+    ctx.fillText(story[si]||"",60,240);
+    ctx.fillText("Press SPACE to skip",200,300);
+    return;
+  }
+
+  if(state==="win"){
+    ctx.fillStyle="white";
+    ctx.font="30px monospace";
+    ctx.fillText("AGARTHA RESTORED",120,240);
+    return;
+  }
+
+  if(state==="dead"){
+    ctx.fillStyle="red";
+    ctx.font="30px monospace";
+    ctx.fillText("LOST BELOW",200,240);
+    return;
+  }
+
+  // PLAYER
+  ctx.drawImage(PLAYER,player.x,player.y,32,32);
+
+  // ENEMIES
+  enemies.forEach(e=>{
+    if(!e.alive) return;
+    ctx.drawImage(monsterSprite(e.type),e.x,e.y,28,28);
+  });
+
+  // HEALERS
+  healers.forEach(h=>{
+    if(h.used) return;
+    ctx.drawImage(HEAL,h.x,h.y,24,24);
+  });
+
+  // BOSS
+  if(boss){
+    ctx.drawImage(BOSS,boss.x,boss.y,96,96);
+    ctx.fillStyle="white";
+    ctx.fillText("BOSS HP: "+boss.hp,10,40);
+  }
+
+  // UI
+  ctx.fillStyle="white";
+  ctx.fillText("HP: "+player.hp,10,20);
+  ctx.fillText("LEVEL: "+level,10,60);
+}
+
+// LOOP
+function loop(){
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+
+</body>
+</html>
